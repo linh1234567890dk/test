@@ -1,0 +1,30 @@
+{
+  "project_info": {
+    "project_number": "943627833321",
+    "firebase_url": "https://test-f3942-default-rtdb.asia-southeast1.firebasedatabase.app",
+    "project_id": "test-f3942",
+    "storage_bucket": "test-f3942.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:943627833321:android:f218d1de3104296f800578",
+        "android_client_info": {
+          "package_name": "com.example.test"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyD2JWzgHHUD-ZFGE7UeSNnH3nu5kA1bplg"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
