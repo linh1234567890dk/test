@@ -1,35 +1,41 @@
 class Note {
-  final int? id;
+  final String? id; // Firestore document ID
   final String date; // format: yyyy-MM-dd
   final String title;
   final String content;
   final DateTime createdAt;
+  final String userId;
 
   Note({
     this.id,
     required this.date,
     required this.title,
     required this.content,
+    required this.userId,
     DateTime? createdAt,
   }) : createdAt = createdAt ?? DateTime.now();
 
   Map<String, dynamic> toMap() {
     return {
-      'id': id,
       'date': date,
       'title': title,
       'content': content,
-      'createdAt': createdAt.toIso8601String(),
+      'userId': userId,
+      'createdAt': createdAt.millisecondsSinceEpoch,
     };
   }
 
-  factory Note.fromMap(Map<String, dynamic> map) {
+  factory Note.fromMap(String? id, Map<String, dynamic> map) {
     return Note(
-      id: map['id'] as int?,
-      date: map['date'] as String,
-      title: map['title'] as String,
-      content: map['content'] as String,
-      createdAt: DateTime.parse(map['createdAt'] as String),
+      id: id,
+      date: map['date'] as String? ?? '',
+      title: map['title'] as String? ?? '',
+      content: map['content'] as String? ?? '',
+      userId: map['userId'] as String? ?? '',
+      createdAt: map['createdAt'] != null
+          ? DateTime.fromMillisecondsSinceEpoch(
+              (map['createdAt'] as int?) ?? DateTime.now().millisecondsSinceEpoch)
+          : DateTime.now(),
     );
   }
 }

@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:firebase_database/firebase_database.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
@@ -13,6 +13,7 @@ class _LoginScreenState extends State<LoginScreen> {
   final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
   final _auth = FirebaseAuth.instance;
+  final _firestore = FirebaseFirestore.instance;
   bool _isLoading = false;
 
   @override
@@ -22,13 +23,13 @@ class _LoginScreenState extends State<LoginScreen> {
     super.dispose();
   }
 
-  Future<void> _saveUserToDatabase(User user) async {
-    final ref = FirebaseDatabase.instance.ref('users/${user.uid}');
-    await ref.set({
+  Future<void> _saveUserToFirestore(User user) async {
+    await _firestore.collection('users').doc(user.uid).set({
       'uid': user.uid,
       'email': user.email ?? '',
       'displayName': user.email?.split('@').first ?? 'User',
-    });
+      'createdAt': FieldValue.serverTimestamp(),
+    }, SetOptions(merge: true));
   }
 
   Future<void> _signIn() async {
@@ -45,7 +46,7 @@ class _LoginScreenState extends State<LoginScreen> {
         password: _passwordController.text,
       );
       if (credential.user != null) {
-        await _saveUserToDatabase(credential.user!);
+        await _saveUserToFirestore(credential.user!);
       }
       // Navigate tự động nhờ authStateChanges listener trong main.dart
     } on FirebaseAuthException catch (e) {
@@ -89,7 +90,7 @@ class _LoginScreenState extends State<LoginScreen> {
         password: _passwordController.text,
       );
       if (credential.user != null) {
-        await _saveUserToDatabase(credential.user!);
+        await _saveUserToFirestore(credential.user!);
       }
       _showSnackBar('Đăng ký thành công!');
     } on FirebaseAuthException catch (e) {

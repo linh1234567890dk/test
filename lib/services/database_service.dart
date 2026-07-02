@@ -1,78 +1,57 @@
-import 'package:sqflite/sqflite.dart';
-import 'package:path/path.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import '../models/note.dart';
 
 class DatabaseService {
-  static Database? _database;
+  final FirebaseFirestore _firestore = FirebaseFirestore.instance;
 
-  Future<Database> get database async {
-    if (_database != null) return _database!;
-    _database = await _initDatabase();
-    return _database!;
+  String? get _userId => FirebaseAuth.instance.currentUser?.uid;
+
+  Future<void> insertNote(Note note) async {
+    if (_userId == null) return;
+    await _firestore.collection('notes').add(note.toMap());
   }
 
-  Future<Database> _initDatabase() async {
-    final dbPath = await getDatabasesPath();
-    final path = join(dbPath, 'notes.db');
-
-    return await openDatabase(
-      path,
-      version: 1,
-      onCreate: (db, version) async {
-        await db.execute('''
-          CREATE TABLE notes (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            date TEXT NOT NULL,
-            title TEXT NOT NULL,
-            content TEXT NOT NULL,
-            createdAt TEXT NOT NULL
-          )
-        ''');
-        await db.execute(
-            'CREATE INDEX idx_date ON notes(date)');
-      },
-    );
-  }
-
-  Future<int> insertNote(Note note) async {
-    final db = await database;
-    return await db.insert('notes', note.toMap());
-  }
-
-  Future<List<Note>> getNotesByDate(String date) async {
-    final db = await database;
-    final maps = await db.query(
-      'notes',
-      where: 'date = ?',
-      whereArgs: [date],
-      orderBy: 'createdAt DESC',
-    );
-    return maps.map((map) => Note.fromMap(map)).toList();
+  Stream<List<Note>> getNotesByDate(String date) {
+    if (_userId == null) return const Stream.empty();
+    return _firestore
+        .collection('notes')
+        .where('userId', isEqualTo: _userId)
+        .where('date', isEqualTo: date)
+        .orderBy('createdAt', descending: true)
+        .snapshots()
+        .map((snapshot) =>
+            snapshot.docs
+                .map((doc) => Note.fromMap(doc.id, doc.data()))
+                .toList());
   }
 
   Future<List<String>> getDatesWithNotes() async {
-    final db = await database;
-    final maps = await db.rawQuery(
-        'SELECT DISTINCT date FROM notes');
-    return maps.map((map) => map['date'] as String).toList();
+    if (_userId == null) return [];
+    final snapshot = await _firestore
+        .collection('notes')
+        .where('userId', isEqualTo: _userId)
+        .get();
+    final dates = <String>{};
+    for (var doc in snapshot.docs) {
+      final date = doc.data()['date'] as String?;
+      if (date != null) {
+        dates.add(date);
+      }
+    }
+    return dates.toList();
   }
 
-  Future<int> updateNote(Note note) async {
-    final db = await database;
-    return await db.update(
-      'notes',
-      note.toMap(),
-      where: 'id = ?',
-      whereArgs: [note.id],
-    );
+  Future<void> updateNote(Note note) async {
+    if (_userId == null || note.id == null) return;
+    await _firestore.collection('notes').doc(note.id).update({
+      'title': note.title,
+      'content': note.content,
+    });
   }
 
-  Future<int> deleteNote(int id) async {
-    final db = await database;
-    return await db.delete(
-      'notes',
-      where: 'id = ?',
-      whereArgs: [id],
-    );
+  Future<void> deleteNote(String id) async {
+    if (_userId == null) return;
+    await _firestore.collection('notes').doc(id).delete();
   }
 }

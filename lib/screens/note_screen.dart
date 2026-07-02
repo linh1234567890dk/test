@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import '../models/note.dart';
 import '../services/database_service.dart';
 
@@ -13,23 +14,8 @@ class NoteScreen extends StatefulWidget {
 
 class _NoteScreenState extends State<NoteScreen> {
   final DatabaseService _dbService = DatabaseService();
-  List<Note> _notes = [];
   final TextEditingController _titleController = TextEditingController();
   final TextEditingController _contentController = TextEditingController();
-
-  @override
-  void initState() {
-    super.initState();
-    _loadNotes();
-  }
-
-  void _loadNotes() async {
-    final dateStr = _formatDateKey(widget.date);
-    final notes = await _dbService.getNotesByDate(dateStr);
-    setState(() {
-      _notes = notes;
-    });
-  }
 
   String _formatDateKey(DateTime date) {
     return '${date.year}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}';
@@ -41,7 +27,8 @@ class _NoteScreenState extends State<NoteScreen> {
     return '$weekday, ${date.day.toString().padLeft(2, '0')}/${date.month.toString().padLeft(2, '0')}/${date.year}';
   }
 
-  String _formatDateTime(DateTime date) {
+  String _formatDateTime(int timestamp) {
+    final date = DateTime.fromMillisecondsSinceEpoch(timestamp);
     return '${date.hour.toString().padLeft(2, '0')}:${date.minute.toString().padLeft(2, '0')} - ${date.day.toString().padLeft(2, '0')}/${date.month.toString().padLeft(2, '0')}/${date.year}';
   }
 
@@ -89,6 +76,8 @@ class _NoteScreenState extends State<NoteScreen> {
               }
 
               final dateStr = _formatDateKey(widget.date);
+              final user = FirebaseAuth.instance.currentUser;
+              if (user == null) return;
 
               if (existingNote != null) {
                 await _dbService.updateNote(Note(
@@ -96,6 +85,7 @@ class _NoteScreenState extends State<NoteScreen> {
                   date: dateStr,
                   title: title,
                   content: content,
+                  userId: user.uid,
                   createdAt: existingNote.createdAt,
                 ));
               } else {
@@ -103,11 +93,11 @@ class _NoteScreenState extends State<NoteScreen> {
                   date: dateStr,
                   title: title,
                   content: content,
+                  userId: user.uid,
                 ));
               }
 
               if (context.mounted) Navigator.pop(context);
-              _loadNotes();
             },
             child: Text(existingNote != null ? 'Cập nhật' : 'Thêm'),
           ),
@@ -118,6 +108,7 @@ class _NoteScreenState extends State<NoteScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final dateStr = _formatDateKey(widget.date);
     final formattedDate = _formatVietnameseDate(widget.date);
 
     return Scaffold(
@@ -129,8 +120,21 @@ class _NoteScreenState extends State<NoteScreen> {
         onPressed: () => _showAddNoteDialog(),
         child: const Icon(Icons.add),
       ),
-      body: _notes.isEmpty
-          ? Center(
+      body: StreamBuilder<List<Note>>(
+        stream: _dbService.getNotesByDate(dateStr),
+        builder: (context, snapshot) {
+          if (snapshot.hasError) {
+            return Center(child: Text('Lỗi: ${snapshot.error}'));
+          }
+
+          if (!snapshot.hasData) {
+            return const Center(child: CircularProgressIndicator());
+          }
+
+          final notes = snapshot.data!;
+
+          if (notes.isEmpty) {
+            return Center(
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
@@ -153,110 +157,113 @@ class _NoteScreenState extends State<NoteScreen> {
                   ),
                 ],
               ),
-            )
-          : ListView.builder(
-              padding: const EdgeInsets.all(16),
-              itemCount: _notes.length,
-              itemBuilder: (context, index) {
-                final note = _notes[index];
-                return Card(
-                  margin: const EdgeInsets.only(bottom: 12),
-                  child: Padding(
-                    padding: const EdgeInsets.all(16),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            Expanded(
-                              child: Text(
-                                note.title.isNotEmpty ? note.title : 'Không có tiêu đề',
-                                style: const TextStyle(
-                                  fontSize: 18,
-                                  fontWeight: FontWeight.bold,
-                                ),
+            );
+          }
+
+          return ListView.builder(
+            padding: const EdgeInsets.all(16),
+            itemCount: notes.length,
+            itemBuilder: (context, index) {
+              final note = notes[index];
+              return Card(
+                margin: const EdgeInsets.only(bottom: 12),
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              note.title.isNotEmpty ? note.title : 'Không có tiêu đề',
+                              style: const TextStyle(
+                                fontSize: 18,
+                                fontWeight: FontWeight.bold,
                               ),
                             ),
-                            PopupMenuButton<String>(
-                              onSelected: (value) {
-                                if (value == 'edit') {
-                                  _showAddNoteDialog(existingNote: note);
-                                } else if (value == 'delete') {
-                                  showDialog(
-                                    context: context,
-                                    builder: (ctx) => AlertDialog(
-                                      title: const Text('Xóa ghi chú'),
-                                      content: const Text('Bạn có chắc muốn xóa ghi chú này?'),
-                                      actions: [
-                                        TextButton(
-                                          onPressed: () => Navigator.pop(ctx),
-                                          child: const Text('Hủy'),
+                          ),
+                          PopupMenuButton<String>(
+                            onSelected: (value) {
+                              if (value == 'edit') {
+                                _showAddNoteDialog(existingNote: note);
+                              } else if (value == 'delete') {
+                                showDialog(
+                                  context: context,
+                                  builder: (ctx) => AlertDialog(
+                                    title: const Text('Xóa ghi chú'),
+                                    content: const Text('Bạn có chắc muốn xóa ghi chú này?'),
+                                    actions: [
+                                      TextButton(
+                                        onPressed: () => Navigator.pop(ctx),
+                                        child: const Text('Hủy'),
+                                      ),
+                                      ElevatedButton(
+                                        onPressed: () async {
+                                          await _dbService.deleteNote(note.id!);
+                                          if (ctx.mounted) Navigator.pop(ctx);
+                                        },
+                                        style: ElevatedButton.styleFrom(
+                                          backgroundColor: Colors.red,
                                         ),
-                                        ElevatedButton(
-                                          onPressed: () async {
-                                            await _dbService.deleteNote(note.id!);
-                                            if (ctx.mounted) Navigator.pop(ctx);
-                                            _loadNotes();
-                                          },
-                                          style: ElevatedButton.styleFrom(
-                                            backgroundColor: Colors.red,
-                                          ),
-                                          child: const Text('Xóa'),
-                                        ),
-                                      ],
-                                    ),
-                                  );
-                                }
-                              },
-                              itemBuilder: (context) => [
-                                const PopupMenuItem(
-                                  value: 'edit',
-                                  child: Row(
-                                    children: [
-                                      Icon(Icons.edit, size: 20),
-                                      SizedBox(width: 8),
-                                      Text('Sửa'),
+                                        child: const Text('Xóa'),
+                                      ),
                                     ],
                                   ),
+                                );
+                              }
+                            },
+                            itemBuilder: (context) => [
+                              const PopupMenuItem(
+                                value: 'edit',
+                                child: Row(
+                                  children: [
+                                    Icon(Icons.edit, size: 20),
+                                    SizedBox(width: 8),
+                                    Text('Sửa'),
+                                  ],
                                 ),
-                                const PopupMenuItem(
-                                  value: 'delete',
-                                  child: Row(
-                                    children: [
-                                      Icon(Icons.delete, size: 20, color: Colors.red),
-                                      SizedBox(width: 8),
-                                      Text('Xóa', style: TextStyle(color: Colors.red)),
-                                    ],
-                                  ),
+                              ),
+                              const PopupMenuItem(
+                                value: 'delete',
+                                child: Row(
+                                  children: [
+                                    Icon(Icons.delete, size: 20, color: Colors.red),
+                                    SizedBox(width: 8),
+                                    Text('Xóa', style: TextStyle(color: Colors.red)),
+                                  ],
                                 ),
-                              ],
-                            ),
-                          ],
-                        ),
-                        if (note.content.isNotEmpty) ...[
-                          const SizedBox(height: 8),
-                          Text(
-                            note.content,
-                            style: TextStyle(
-                              fontSize: 15,
-                              color: Colors.grey[700],
-                            ),
+                              ),
+                            ],
                           ),
                         ],
+                      ),
+                      if (note.content.isNotEmpty) ...[
                         const SizedBox(height: 8),
                         Text(
-                          _formatDateTime(note.createdAt),
+                          note.content,
                           style: TextStyle(
-                            fontSize: 12,
-                            color: Colors.grey[500],
+                            fontSize: 15,
+                            color: Colors.grey[700],
                           ),
                         ),
                       ],
-                    ),
+                      const SizedBox(height: 8),
+                      Text(
+                        _formatDateTime(note.createdAt.millisecondsSinceEpoch),
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: Colors.grey[500],
+                        ),
+                      ),
+                    ],
                   ),
-                );
-              },
-            ),
+                ),
+              );
+            },
+          );
+        },
+      ),
     );
   }
 }

@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:firebase_database/firebase_database.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
 import '../models/chat_room.dart';
 import 'chat_screen.dart';
 import 'create_chat_screen.dart';
@@ -14,7 +14,7 @@ class ChatListScreen extends StatefulWidget {
 
 class _ChatListScreenState extends State<ChatListScreen> {
   final _auth = FirebaseAuth.instance;
-  final _databaseRef = FirebaseDatabase.instance.ref();
+  final _firestore = FirebaseFirestore.instance;
 
   @override
   void initState() {
@@ -23,7 +23,7 @@ class _ChatListScreenState extends State<ChatListScreen> {
   }
 
   Future<void> _initializePublicRoom() async {
-    final publicRoomRef = _databaseRef.child('rooms/public');
+    final publicRoomRef = _firestore.collection('rooms').doc('public');
     final snapshot = await publicRoomRef.get();
     if (!snapshot.exists) {
       await publicRoomRef.set({
@@ -33,6 +33,7 @@ class _ChatListScreenState extends State<ChatListScreen> {
         'memberEmails': {},
         'lastMessage': 'Chào mừng bạn đến với Chat Tổng!',
         'lastMessageTime': DateTime.now().millisecondsSinceEpoch,
+        'createdAt': FieldValue.serverTimestamp(),
       });
     }
   }
@@ -83,31 +84,29 @@ class _ChatListScreenState extends State<ChatListScreen> {
         ],
       ),
       body: StreamBuilder(
-        stream: _databaseRef.child('rooms').orderByChild('lastMessageTime').onValue,
-        builder: (context, AsyncSnapshot<DatabaseEvent> snapshot) {
+        stream: _firestore
+            .collection('rooms')
+            .orderBy('lastMessageTime', descending: true)
+            .snapshots(),
+        builder: (context, AsyncSnapshot<QuerySnapshot> snapshot) {
           if (snapshot.hasError) {
             return Center(child: Text('Lỗi: ${snapshot.error}'));
           }
 
-          if (!snapshot.hasData || snapshot.data!.snapshot.value == null) {
+          if (!snapshot.hasData) {
             return const Center(child: CircularProgressIndicator());
           }
 
           final rooms = <ChatRoom>[];
-          final data = snapshot.data!.snapshot.value as Map;
-          
-          data.forEach((key, value) {
-            final room = ChatRoom.fromMap(key.toString(), value as Map);
+          for (var doc in snapshot.data!.docs) {
+            final room = ChatRoom.fromMap(doc.id, doc.data() as Map);
             
             // Bộ lọc: hiển thị nếu là Chat Tổng (id == public)
             // Hoặc nếu user hiện tại là thành viên của phòng đó
             if (room.id == 'public' || (room.members.containsKey(currentUser?.uid))) {
               rooms.add(room);
             }
-          });
-
-          // Sắp xếp theo thời gian tin nhắn cuối cùng mới nhất lên trên
-          rooms.sort((a, b) => b.lastMessageTime.compareTo(a.lastMessageTime));
+          }
 
           if (rooms.isEmpty) {
             return const Center(

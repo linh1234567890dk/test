@@ -5,6 +5,8 @@ class Message {
   final String senderName;
   final String text;
   final int timestamp;
+  final bool isDeleted;
+  final String? replyToId;
 
   Message({
     required this.id,
@@ -13,6 +15,8 @@ class Message {
     required this.senderName,
     required this.text,
     required this.timestamp,
+    this.isDeleted = false,
+    this.replyToId,
   });
 
   factory Message.fromMap(String id, Map data) {
@@ -23,6 +27,8 @@ class Message {
       senderName: data['senderName'] ?? '',
       text: data['text'] ?? '',
       timestamp: data['timestamp'] ?? 0,
+      isDeleted: data['isDeleted'] ?? false,
+      replyToId: data['replyToId'],
     );
   }
 
@@ -33,6 +39,8 @@ class Message {
       'senderName': senderName,
       'text': text,
       'timestamp': timestamp,
+      'isDeleted': isDeleted,
+      if (replyToId != null) 'replyToId': replyToId,
     };
   }
 }

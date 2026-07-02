@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:firebase_database/firebase_database.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
 import '../models/user_model.dart';
 import '../models/chat_room.dart';
 import 'chat_screen.dart';
@@ -14,7 +14,7 @@ class CreateChatScreen extends StatefulWidget {
 
 class _CreateChatScreenState extends State<CreateChatScreen> {
   final _auth = FirebaseAuth.instance;
-  final _databaseRef = FirebaseDatabase.instance.ref();
+  final _firestore = FirebaseFirestore.instance;
   final _groupNameController = TextEditingController();
   
   bool _isGroupMode = false;
@@ -39,26 +39,32 @@ class _CreateChatScreenState extends State<CreateChatScreen> {
     final sortedUids = [myUid, targetUid]..sort();
     final roomId = 'one_to_one_${sortedUids.join('_')}';
 
-    final roomRef = _databaseRef.child('rooms/$roomId');
+    final roomRef = _firestore.collection('rooms').doc(roomId);
     
-    // Ghi thông tin phòng lên Database
-    final room = ChatRoom(
-      id: roomId,
-      name: '', // 1-1 chat không cần tên mặc định
-      isGroup: false,
-      members: {
-        myUid: true,
-        targetUid: true,
-      },
-      memberEmails: {
-        myUid: currentUser.email ?? 'unknown',
-        targetUid: targetUser.email,
-      },
-      lastMessage: 'Cuộc trò chuyện mới được tạo',
-      lastMessageTime: DateTime.now().millisecondsSinceEpoch,
-    );
+    final roomSnapshot = await roomRef.get();
+    if (!roomSnapshot.exists) {
+      // Ghi thông tin phòng lên Firestore
+      final room = ChatRoom(
+        id: roomId,
+        name: '',
+        isGroup: false,
+        members: {
+          myUid: true,
+          targetUid: true,
+        },
+        memberEmails: {
+          myUid: currentUser.email ?? 'unknown',
+          targetUid: targetUser.email,
+        },
+        lastMessage: 'Cuộc trò chuyện mới được tạo',
+        lastMessageTime: DateTime.now().millisecondsSinceEpoch,
+      );
 
-    await roomRef.set(room.toMap());
+      await roomRef.set({
+        ...room.toMap(),
+        'createdAt': FieldValue.serverTimestamp(),
+      });
+    }
 
     if (!mounted) return;
     Navigator.pushReplacement(
@@ -91,10 +97,6 @@ class _CreateChatScreenState extends State<CreateChatScreen> {
       return;
     }
 
-    final newRoomRef = _databaseRef.child('rooms').push();
-    final roomId = newRoomRef.key;
-    if (roomId == null) return;
-
     final members = <String, bool>{
       currentUser.uid: true,
     };
@@ -107,17 +109,16 @@ class _CreateChatScreenState extends State<CreateChatScreen> {
       memberEmails[uid] = _selectedUserEmails[uid] ?? '';
     }
 
-    final room = ChatRoom(
-      id: roomId,
-      name: groupName,
-      isGroup: true,
-      members: members,
-      memberEmails: memberEmails,
-      lastMessage: 'Nhóm chat được tạo',
-      lastMessageTime: DateTime.now().millisecondsSinceEpoch,
-    );
-
-    await newRoomRef.set(room.toMap());
+    final docRef = await _firestore.collection('rooms').add({
+      'name': groupName,
+      'isGroup': true,
+      'members': members,
+      'memberEmails': memberEmails,
+      'lastMessage': 'Nhóm chat được tạo',
+      'lastMessageTime': DateTime.now().millisecondsSinceEpoch,
+      'createdAt': FieldValue.serverTimestamp(),
+    });
+    final roomId = docRef.id;
 
     if (!mounted) return;
     Navigator.pushReplacement(
@@ -188,19 +189,18 @@ class _CreateChatScreenState extends State<CreateChatScreen> {
           ),
           Expanded(
             child: StreamBuilder(
-              stream: _databaseRef.child('users').onValue,
-              builder: (context, AsyncSnapshot<DatabaseEvent> snapshot) {
+              stream: _firestore.collection('users').snapshots(),
+              builder: (context, AsyncSnapshot<QuerySnapshot> snapshot) {
                 if (snapshot.hasError) {
                   return Center(child: Text('Lỗi: ${snapshot.error}'));
                 }
-                if (!snapshot.hasData || snapshot.data!.snapshot.value == null) {
+                if (!snapshot.hasData) {
                   return const Center(child: CircularProgressIndicator());
                 }
 
                 final users = <UserModel>[];
-                final data = snapshot.data!.snapshot.value as Map;
-                data.forEach((key, value) {
-                  final user = UserModel.fromMap(value as Map);
+                for (var doc in snapshot.data!.docs) {
+                  final user = UserModel.fromMap(doc.data() as Map);
                   // Không hiển thị chính bản thân trong danh sách
                   if (user.uid != currentUser?.uid) {
                     if (_searchQuery.isEmpty ||
@@ -208,7 +208,7 @@ class _CreateChatScreenState extends State<CreateChatScreen> {
                       users.add(user);
                     }
                   }
-                });
+                }
 
                 if (users.isEmpty) {
                   return const Center(
